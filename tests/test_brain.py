@@ -1,15 +1,15 @@
 import asyncio
 
-from freefall.act.executor import Executor
-from freefall.act.quartz import DryRunBackend
-from freefall.brain import Brain, BrainConfig, timing_table
-from freefall.capture.ring import FrameRing
-from freefall.clock import SessionClock
-from freefall.decide.fake import FakeDecider
-from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import SafetyGate
-from freefall.safety.killswitch import KillSwitch
-from freefall.types import DisplayGeometry, Frame
+from lookout.act.executor import Executor
+from lookout.act.dryrun import DryRunBackend
+from lookout.brain import Brain, BrainConfig, timing_table
+from lookout.capture.ring import FrameRing
+from lookout.clock import SessionClock
+from lookout.decide.fake import FakeDecider
+from lookout.providers.fake import FakeProvider
+from lookout.safety.gate import SafetyGate
+from lookout.safety.killswitch import KillSwitch
+from lookout.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(1, 0, 0, 1512, 982, 2.0)
 
@@ -30,7 +30,7 @@ def make(script, decider=None, delay=0.0, **cfg):
         gate=SafetyGate(decider),
         clock=clock,
         killswitch=ks,
-        config=BrainConfig(**{"max_turns": 3, **cfg}),
+        config=BrainConfig(**{"max_turns": 3, "verify_done": True, **cfg}),
         printer=lambda msg: None,
     )
     return brain, provider, backend, decider

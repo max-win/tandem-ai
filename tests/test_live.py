@@ -7,16 +7,13 @@ from io import BytesIO
 
 from PIL import Image
 
-from freefall.config import Config
-from freefall.live import make_backend, match_ax
-from freefall.live.agent import voiced
-from freefall.live.base import Usage, resample_pcm16
-from freefall.live.fake import FakeLiveBackend
-from freefall.live.gemini import GeminiLiveBackend, usage_from
-from freefall.live.openai import OpenAIRealtimeBackend
-from freefall.live.openai import usage_from as oa_usage
-from freefall.server.session import Session
-from freefall.types import Frame
+from lookout.config import Config
+from lookout.live import make_backend, match_ax
+from lookout.live.agent import voiced
+from lookout.live.base import resample_pcm16
+from lookout.live.fake import FakeLiveBackend
+from lookout.server.session import Session
+from lookout.types import Frame
 
 FIXTURE = [
     dict(role="AXStaticText", value="Fixture", x=907, y=526, w=54, h=20),
@@ -54,65 +51,50 @@ def test_match_ax_targets_and_ordinals():
     assert get("send button") is None
 
 
+def test_exact_names_beat_role_words():
+    """"Menu Bar" once clicked Go Back (a menu button) and "Screen Time" Date & Time."""
+    side = [dict(role="AXMenuButton", title="Go Back", x=0, y=0, w=9, h=9), dict(role="AXButton", title="Date & Time", x=0, y=20, w=9, h=9),
+            dict(role="AXButton", title="Menu Bar", x=0, y=40, w=9, h=9), dict(role="AXButton", title="Screen Time", x=0, y=60, w=9, h=9),
+            dict(role="AXRow", value="Downloads", x=0, y=80, w=9, h=9)]
+    for name, y in [("Menu Bar button", 40), ("Menu Bar in the sidebar", 40), ("the Screen Time page", 60), ("Downloads in the Finder sidebar", 80)]:
+        assert match_ax(name, side)[0]["y"] == y, name
+
+
+def test_numbered_items_follow_what_moved_and_settle_sees_nothing_changed():
+    async def run():
+        s, _ = local_session()
+        s.live_provider = None
+        await s.live_start(act=True)
+        a = s.live
+        s.front_app, s.front_windows = "FixtureApp", [[900, 500, 400, 300]]
+        text = await a.items()
+        moved = [dict(e, y=e["y"] + 50) for e in FIXTURE]
+
+        async def later():
+            return moved
+
+        s.ax_query = later
+        a.step_t = s.clock.now()  # something was clicked since the list was made
+        line, err = await a._resolve_line('click @"Jev result 2"')
+        s.ax_query = a.resolver.ax_query = lambda: asyncio.sleep(0, [])
+        a.resolver.grounder = None
+        gone = await a._resolve_line('click @"Jev result 2"')
+        a.step_t = s.clock.now()
+        still = await a.settle()
+        await s.live_stop()
+        return text, line, err, gone, still
+
+    text, line, err, gone, still = asyncio.run(run())
+    assert 'field "Search field"' in text and 'button "Search button"' in text and "FixtureApp" in text
+    assert err is None and line == "click 952 690"
+    assert gone[0] is None and "could not find" in gone[1]
+    assert still is False
+
+
 def test_voiced_and_resample():
     assert voiced(tone(0.04)) and not voiced(silence(0.04))
     out = resample_pcm16(tone(0.1), 24000, 16000)
     assert abs(len(out) // 2 - 1600) <= 1
-
-
-def test_usage_cost():
-    u = usage_from({"promptTokensDetails": [{"modality": "AUDIO", "tokenCount": 1000}, {"modality": "IMAGE", "tokenCount": 2000},
-                                            {"modality": "TEXT", "tokenCount": 500}], "responseTokenCount": 30, "thoughtsTokenCount": 20})
-    assert (u.in_audio, u.in_image, u.in_text, u.out_text) == (1000, 2000, 500, 50)
-    assert abs(u.cost("gemini-4-live") - (1000 * 3 + 2000 * 1 + 500 * 0.75 + 50 * 4.5) / 1e6) < 1e-12
-    o = oa_usage({"input_token_details": {"audio_tokens": 10, "image_tokens": 5}, "output_token_details": {"text_tokens": 3}})
-    assert (o.in_audio, o.in_image, o.out_text) == (10, 5, 3)
-    assert Usage().cost("unknown-model") == 0.0
-
-
-class StubGeminiSession:
-    def __init__(self, msgs):
-        self.msgs = list(msgs)
-
-    async def recv_message(self):
-        if not self.msgs:
-            from freefall.providers.base import ProviderError
-
-            raise ProviderError("closed")
-        return self.msgs.pop(0)
-
-
-def test_gemini_events_parsing():
-    b = GeminiLiveBackend(api_key="k")
-    b.session = StubGeminiSession([
-        {"voiceActivity": {"type": "ACTIVITY_START"}},
-        {"serverContent": {"inputTranscription": {"text": "search for Jev"}}},
-        {"toolCall": {"functionCalls": [{"id": "c1", "name": "act", "args": {"lines": ["press enter"]}}]}},
-        {"serverContent": {"interrupted": True}},
-        {"serverContent": {"outputTranscription": {"text": "Done."}, "turnComplete": True},
-         "usageMetadata": {"promptTokenCount": 10, "responseTokenCount": 2}},
-    ])
-
-    async def run():
-        return [e async for e in b.events()]
-
-    kinds = [(e.kind, e.name or e.text) for e in asyncio.run(run())]
-    assert ("activity", "") in kinds
-    assert ("transcript_in", "search for Jev") in kinds
-    assert ("tool_call", "act") in kinds
-    assert ("interrupted", "") in kinds
-    assert ("transcript_out", "Done.") in kinds and ("turn_complete", "") in kinds
-    assert kinds[-1][0] == "closed"
-
-
-def test_openai_session_update_has_tools_and_vad():
-    b = OpenAIRealtimeBackend(api_key="k")
-    from freefall.live import TOOLS
-
-    s = b.session_update("sys", TOOLS)["session"]
-    assert {t["name"] for t in s["tools"]} == {"act", "find", "check", "say", "task"}
-    assert s["audio"]["input"]["turn_detection"]["interrupt_response"] is True
-    assert b.prefers_crops and b.max_fps <= 1
 
 
 def local_session():
@@ -152,8 +134,8 @@ def test_live_agent_end_to_end_with_fake_backend():
     results, trace, seen = asyncio.run(run())
     acts = [r for n, r in results if n == "act"]
     assert len(acts) == 2 and all(a["ok"] for a in acts), results
-    assert acts[0]["done"][0].startswith("click 1036 568")  # search field center
-    assert acts[1]["done"][0].startswith("click 952 640")  # second result center
+    assert acts[0]["done"][0].startswith('click @"search field"')  # search field center
+    assert acts[1]["done"][0].startswith('click @"second result"')  # second result center
     assert seen and any(t.get("vad") == "end" for t in trace)
 
 
@@ -172,7 +154,7 @@ def test_act_rejects_raw_coordinates_and_unknown_refs():
 
     raw, ref, found, by_ref, near = asyncio.run(run())
     assert not raw["ok"] and "raw coordinates" in raw["error"]
-    assert not ref["ok"] and "unknown ref" in ref["error"]
+    assert not ref["ok"] and "not on the screen" in ref["error"]
     assert found["found"] and found["via"] == "ax"
     assert by_ref["ok"] and near["ok"]
 
@@ -212,7 +194,7 @@ def test_live_protocol_events_route_audio_and_stop():
         return heard, s.live, types, len(s.audio)
 
     heard, live, types, buffered = asyncio.run(run())
-    assert heard > 0 and buffered == 0  # live audio is not buffered for push-to-talk
+    assert heard > 0 and buffered == 0  # live audio is not buffered
     assert live is None  # Esc twice ends the live session
     assert types.count("live.state") == 2
 
@@ -239,7 +221,7 @@ def test_scripted_models_need_dry_run_or_a_declared_target_app():
 
 
 def test_grounder_follows_the_provider_coordinate_space():
-    from freefall.live.resolve import ProviderGrounder
+    from lookout.live.resolve import ProviderGrounder
 
     class Stub:
         def __init__(self, space, reply):
@@ -258,6 +240,8 @@ def test_grounder_follows_the_provider_coordinate_space():
     grid = Stub("norm1000", "click 500 500")
     assert asyncio.run(grounder(grid).locate("Search", frame)) == (500, 400)
     assert "0-1000 grid" in grid.prompt
+    assert asyncio.run(grounder(Stub("norm1000", "click [500, 250]")).locate("Search", frame)) == (500, 200)
+    assert asyncio.run(grounder(Stub("norm1000", "none")).locate("Search", frame)) is None
     px = Stub("pixels", "click 500 500")
     assert asyncio.run(grounder(px).locate("Search", frame)) == (500, 500)
     assert "1000x800" in px.prompt
@@ -272,3 +256,39 @@ def test_make_backend_specs():
         assert "unknown live provider" in str(exc)
     else:
         raise AssertionError
+
+
+def test_watch_text_and_app_commands_are_marked_to_run_in_dry_run():
+    from lookout.commands import parse_line
+    from lookout.server.dispatch import WireGate, WireSink
+
+    async def run():
+        s, _ = local_session()
+        s.local, s.mode, s.cmd_id = False, "dry-run", "c_1"
+        sent = []
+
+        async def request(key, kind, timeout, **data):
+            sent.append(data["cmds"][0])
+            return {"ok": True}
+
+        async def label(_text):
+            pass
+
+        s.request, s.label = request, label
+        frame = s.ring.newest()
+        sink = WireSink(s)
+        gate = WireGate(s, None)
+        lines = ['insert "hi"', 'replace "a" "b"', 'open "Calculator"', 'quit "Calculator"', "press enter"]
+        cmds = [parse_line(line, width=frame.width, height=frame.height) for line in lines]
+        out = {"live_idle": gate.live}
+        await sink.execute(cmds[0], frame)  # not from a watch tool: simulated
+        s.watch_act = True
+        out["live_watch"] = gate.live
+        for c in cmds:
+            await sink.execute(c, frame)
+        return sent, out
+
+    sent, out = asyncio.run(run())
+    assert "watch" not in sent[0]
+    assert [c.get("watch") for c in sent[1:]] == [True, True, True, True, None]  # a key press stays simulated
+    assert out == {"live_idle": False, "live_watch": True}  # risky watch actions are confirmed

@@ -2,9 +2,10 @@
 
     python3 app/scripts/brain_ctl.py act 'click 1036 653' 'type "Jev"'
     python3 app/scripts/brain_ctl.py tasks
+    python3 app/scripts/brain_ctl.py live_text [--act] [--provider studio:qwen4-35b-a3b] "click the Search button"   # like typing in the top bar; starts Live if it is off
     python3 app/scripts/brain_ctl.py run_task "type Jev in the search field and press Search"
 
-This is the same channel the MCP server uses (~/.freefall/control-<port>.sock).
+This is the same channel the MCP server uses (~/.lookout/control-<port>.sock).
 """
 import json
 import os
@@ -14,10 +15,10 @@ from pathlib import Path
 
 
 def call(op, **args):
-    port = int(os.getenv("FREEFALL_PORT", "8765"))
-    path = Path.home() / ".freefall" / f"control-{port}.sock"
+    port = int(os.getenv("LOOKOUT_PORT", "8765"))
+    path = Path.home() / ".lookout" / f"control-{port}.sock"
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(float(os.getenv("FREEFALL_CTL_TIMEOUT", "120")))
+        s.settimeout(float(os.getenv("LOOKOUT_CTL_TIMEOUT", "120")))
         s.connect(str(path))
         s.sendall(json.dumps({"op": op, **args}).encode() + b"\n")
         buf = b""
@@ -38,6 +39,15 @@ def main(argv):
         out = call("act", lines=rest)
     elif op == "run_task":
         out = call("run_task", text=" ".join(rest))
+    elif op == "live_text":
+        extra = {}
+        while rest and rest[0].startswith("--"):
+            flag = rest.pop(0)
+            if flag in ("--act", "--no-act"):
+                extra["act"] = flag == "--act"
+            elif flag == "--provider":
+                extra["provider"] = rest.pop(0)
+        out = call("live_text", text=" ".join(rest), **extra)
     elif op == "task_status":
         out = call("task_status", id=int(rest[0]))
     else:

@@ -1,0 +1,30 @@
+{
+  "title": "How DNS works",
+  "nodes": [
+    {"id": "browser", "label": "Your browser", "icon": "laptopcomputer"},
+    {"id": "resolver", "label": "Resolver", "icon": "magnifyingglass"},
+    {"id": "root", "label": "Root server", "icon": "globe"},
+    {"id": "com", "label": ".com server", "icon": "list.bullet"},
+    {"id": "ns", "label": "example.com's DNS", "icon": "book.closed"},
+    {"id": "site", "label": "The website", "icon": "server.rack"}
+  ],
+  "steps": [
+    {"say": "You type a name, but computers find each other by number.", "draw": ["browser"], "tag": {"node": "browser", "text": "example.com"}},
+    {"say": "So your browser asks a resolver to look the number up.", "draw": ["resolver"], "arrows": [["browser", "resolver", "asks for the number"]],
+     "moves": [{"from": "browser", "to": "resolver", "text": "example.com?"}]},
+    {"say": "It starts at the top. The root only knows who runs .com.", "draw": ["root"], "arrows": [["resolver", "root", "who runs .com?"]],
+     "moves": [{"from": "resolver", "to": "root", "text": "example.com?"}, {"from": "root", "to": "resolver", "text": "ask .com"}]},
+    {"say": "The .com server knows who keeps this site's records.", "draw": ["com"], "arrows": [["resolver", "com", "who keeps its records?"]],
+     "moves": [{"from": "resolver", "to": "com", "text": "example.com?"}, {"from": "com", "to": "resolver", "text": "ask its DNS"}]},
+    {"say": "And that one has the number.", "draw": ["ns"], "arrows": [["resolver", "ns", "gets the number"]],
+     "moves": [{"from": "resolver", "to": "ns", "text": "example.com?"}, {"from": "ns", "to": "resolver", "text": "192.0.2.10"}]},
+    {"say": "The resolver passes it back, and remembers it for next time.", "tag": {"node": "resolver", "text": "192.0.2.10"},
+     "moves": [{"from": "resolver", "to": "browser", "text": "192.0.2.10"}]},
+    {"say": "Now your browser can go straight to the website.", "draw": ["site"], "arrows": [["browser", "site", "opens the page"]],
+     "moves": [{"from": "browser", "to": "site", "text": "hello!"}]},
+    {"say": "All of that happens in a fraction of a second.", "whole": true,
+     "moves": [{"from": "browser", "to": "resolver"}, {"from": "resolver", "to": "root"}, {"from": "root", "to": "resolver"},
+               {"from": "resolver", "to": "com"}, {"from": "com", "to": "resolver"}, {"from": "resolver", "to": "ns"},
+               {"from": "ns", "to": "resolver"}, {"from": "resolver", "to": "browser"}, {"from": "browser", "to": "site"}]}
+  ]
+}

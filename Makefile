@@ -1,15 +1,14 @@
-# Freefall: one-word entry points. Everything stays inside this folder (.venv, app/build).
+# Tandem: one-word entry points. Everything stays inside this folder (.venv, app/build).
 PY := .venv/bin/python
-CLI := $(PY) -m freefall.cli
+CLI := $(PY) -m lookout.cli
 
-.PHONY: app app-debug brain-only open brain doctor demo test test-python test-swift clean help
+.PHONY: app app-debug brain-only open brain doctor test test-python test-swift clean help
 
 help:
-	@echo "make app         Python brain + Freefall.app in one go (scripts/install.sh)"
+	@echo "make app         Python brain + Tandem.app in one go (scripts/install.sh)"
 	@echo "make app-debug   same, with a faster debug build of the app"
-	@echo "make open        open app/build/Freefall.app"
-	@echo "make doctor      check permissions, keys and models, with fixes in plain words"
-	@echo "make demo        safe dry run in the terminal with the scripted demo model (no key)"
+	@echo "make open        open app/build/Tandem.app"
+	@echo "make doctor      check that the models in your settings answer"
 	@echo "make brain       run the brain on ws://127.0.0.1:8765 (the app starts one by itself)"
 	@echo "make test        Python tests and Swift tests"
 	@echo "make clean       remove .venv and build output"
@@ -24,19 +23,16 @@ brain-only:
 	scripts/install.sh --brain
 
 open:
-	open app/build/Freefall.app
+	open app/build/Tandem.app
 
 $(PY):
 	scripts/install.sh --brain
 
 brain: $(PY)
-	$(CLI) serve
+	$(CLI) serve --provider studio:qwen4-35b-a3b
 
 doctor: $(PY)
 	$(CLI) doctor
-
-demo: $(PY)
-	$(CLI) run --provider fake:demo --decider local --text "show me a dry run"
 
 test: test-python test-swift
 

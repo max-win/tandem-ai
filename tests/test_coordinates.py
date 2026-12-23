@@ -9,12 +9,13 @@ import asyncio
 
 import pytest
 
-from freefall.brain import Brain, BrainConfig, system_prompt
-from freefall.capture.ring import FrameRing
-from freefall.clock import SessionClock
-from freefall.act.executor import Executor
-from freefall.act.quartz import DryRunBackend
-from freefall.commands import (
+from lookout.brain import Brain, BrainConfig, system_prompt
+from lookout.capture.ring import FrameRing
+from lookout.clock import SessionClock
+from lookout.act.executor import Executor
+from lookout.act.dryrun import DryRunBackend
+from lookout.commands import (
+    model_space,
     NORM1000,
     PIXELS,
     Command,
@@ -24,13 +25,13 @@ from freefall.commands import (
     parse_all,
     parse_line,
 )
-from freefall.config import Config
-from freefall.decide.fake import FakeDecider
-from freefall.providers import get_provider
-from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import SafetyGate
-from freefall.safety.killswitch import KillSwitch
-from freefall.types import Frame
+from lookout.config import Config
+from lookout.decide.fake import FakeDecider
+from lookout.providers import get_provider
+from lookout.providers.fake import FakeProvider
+from lookout.safety.gate import SafetyGate
+from lookout.safety.killswitch import KillSwitch
+from lookout.types import Frame
 
 
 def one(text, w, h, space=NORM1000):
@@ -110,18 +111,16 @@ def test_pixels_without_frame_size_still_parse():
 # ---------------------------------------------------------- conventions
 def test_provider_conventions():
     cfg = Config()
-    assert coordinate_space(get_provider("gemini:gemini-3.1-flash-lite", cfg)) == NORM1000
-    assert coordinate_space(get_provider("openrouter:google/gemini-3.1-flash-lite", cfg)) == NORM1000
-    assert coordinate_space(get_provider("openrouter:anthropic/claude-haiku-5-5", cfg)) == PIXELS
     assert coordinate_space(get_provider("ollama:qwen2.5vl", cfg)) == PIXELS
-    assert coordinate_space(get_provider("gemini-computer-use:gemini-3-computer-use", cfg)) == PIXELS
+    assert model_space("qwen4-35b-a3b") == NORM1000
+    assert model_space("Qwen3-VL-30B-A3B-8bit") == NORM1000
     assert coordinate_space(FakeProvider()) == PIXELS
     # Config override wins; "auto" defers to the provider.
-    gem = get_provider("openrouter:google/gemini-3.1-flash-lite", cfg)
-    assert coordinate_space(gem, "pixels") == PIXELS
-    assert coordinate_space(gem, "auto") == NORM1000
+    qwen = get_provider("openai-compatible:qwen4-35b-a3b", cfg)
+    assert coordinate_space(qwen, "pixels") == PIXELS
+    assert coordinate_space(qwen, "auto") == NORM1000
     with pytest.raises(ValueError):
-        coordinate_space(gem, "percent")
+        coordinate_space(qwen, "percent")
 
 
 def test_prompt_names_the_grid_only_for_grid_models():

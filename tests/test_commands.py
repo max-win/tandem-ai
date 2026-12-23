@@ -1,4 +1,4 @@
-from freefall.commands import Command, LineParser, Rejected, parse_all, parse_line
+from lookout.commands import Command, LineParser, Rejected, parse_all, parse_line
 
 
 def cmd(line, **kw):
@@ -81,3 +81,20 @@ def test_code_fences_and_flush():
     out = parse_all(text)
     assert [c.verb for c in out] == ["click", "press", "done"]
     assert [c.index for c in out] == [0, 1, 2]
+
+
+def test_text_and_app_verbs():
+    from lookout.commands import MUTATING, quote
+    c = parse_line('replace "teh cat" "the cat"')
+    assert c.verb == "replace" and c.args == {"old": "teh cat", "new": "the cat"}
+    assert parse_line('replace "" "all new"').args == {"old": "", "new": "all new"}
+    assert isinstance(parse_line('replace "only one"'), Rejected)
+    assert parse_line("Replace the word in the title") is None
+    assert parse_line('quit "TextEdit"').args == {"text": "TextEdit"}
+    assert parse_line('close_app "Notes"').verb == "quit"
+    text = 'He said \u201chi\u201d\nthen left C:\\temp'
+    c = parse_line("insert " + quote(text))
+    assert c.verb == "insert" and c.args["text"] == 'He said "hi"\nthen left C:\\temp'
+    c = parse_line("replace " + quote('a "b"') + " " + quote("c\td"))
+    assert c.args == {"old": 'a "b"', "new": "c\td"}
+    assert {"quit", "insert", "replace"} <= MUTATING

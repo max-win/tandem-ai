@@ -1,15 +1,14 @@
 import asyncio
 
-from freefall.act.events import HeldState, plan_events, release_all
-from freefall.act.executor import Executor
-from freefall.act.interrupt import ESC_KEYCODE, UserInputMonitor
-from freefall.act.keys import KEY_CODES, MODIFIER_FLAGS, parse_combo
-from freefall.act.mapping import Mapping
-from freefall.act.quartz import DryRunBackend
-from freefall.clock import SessionClock
-from freefall.commands import parse_line
-from freefall.safety.killswitch import KillSwitch
-from freefall.types import DisplayGeometry, Frame
+from lookout.act.events import HeldState, plan_events, release_all
+from lookout.act.executor import Executor
+from lookout.act.keys import KEY_CODES, MODIFIER_FLAGS, parse_combo
+from lookout.act.mapping import Mapping
+from lookout.act.dryrun import DryRunBackend
+from lookout.clock import SessionClock
+from lookout.commands import parse_line
+from lookout.safety.killswitch import KillSwitch
+from lookout.types import DisplayGeometry, Frame
 
 RETINA = Mapping(shot_w=1280, shot_h=831, origin_x=0, origin_y=0, width_pt=1512, height_pt=982)
 
@@ -29,24 +28,6 @@ def test_failed_chord_releases_only_posted_keys():
         asyncio.run(executor.execute(parse_line("press cmd+a"), None))
     assert [(e.kind, e.key) for e in backend.posted] == [("key_down", "cmd"), ("key_up", "cmd")]
     assert not executor.held.keys
-
-
-def test_layout_key_up_uses_original_code():
-    from types import SimpleNamespace
-    from freefall.act.quartz import QuartzBackend
-
-    backend = QuartzBackend.__new__(QuartzBackend)
-    backend.source = None
-    backend.down_codes = {}
-    backend.Q = SimpleNamespace(CGEventCreateKeyboardEvent=lambda source, code, down: (code, down))
-    sent = []
-    backend._post = lambda event, flags: sent.append(event)
-    backend.character_code = lambda key: 12
-    down, up = plan("press a")
-    backend.post(down)
-    backend.character_code = lambda key: 0
-    backend.post(up)
-    assert sent == [(12, True), (12, False)]
 
 
 def test_retina_mapping_to_points():
@@ -142,20 +123,3 @@ def test_executor_dry_run_records_and_honours_killswitch():
         assert r.error == "stopped by kill switch"
 
     asyncio.run(go())
-
-
-def test_input_monitor_logic():
-    ks = KillSwitch()
-    seen = []
-    killed = []
-    mon = UserInputMonitor(ks, on_user_input=seen.append, on_kill=lambda: killed.append(1))
-    mon.handle("mouse_move", None, tagged=True, now=0.0)  # our own event: ignored
-    assert seen == []
-    mon.handle("mouse_down", None, tagged=False, now=0.1)
-    assert seen == ["mouse_down"]
-    mon.handle("key_down", ESC_KEYCODE, tagged=False, now=1.0)
-    assert not ks.stopped
-    mon.handle("key_down", ESC_KEYCODE, tagged=False, now=2.5)  # too slow
-    assert not ks.stopped
-    mon.handle("key_down", ESC_KEYCODE, tagged=False, now=3.2)
-    assert ks.stopped and killed == [1]

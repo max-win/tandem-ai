@@ -30,7 +30,7 @@ jobs:
           sw_vers
           swift --version
           python3 --version
-      - name: One-command install (brain + Freefall.app, debug build)
+      - name: One-command install (brain + Tandem.app, debug build)
         run: scripts/install.sh --debug
       - name: Python tests
         run: make test-python
@@ -39,8 +39,6 @@ jobs:
       - name: Swift build (all products)
         working-directory: app
         run: swift build
-      - name: Doctor runs
-        run: make doctor
 
   secrets:
     name: Secret scan (gitleaks)

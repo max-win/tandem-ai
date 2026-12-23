@@ -2,14 +2,14 @@ import asyncio
 
 from PIL import Image
 
-from freefall.capture.gate import ChangeGate, downscale, encode_jpeg, fit_size
-from freefall.capture.ring import FrameRing
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.safety.gate import SafetyGate
-from freefall.safety.killswitch import KillSwitch
-from freefall.tasks import TaskStore
-from freefall.types import Frame
+from lookout.capture.gate import ChangeGate, downscale, encode_jpeg, fit_size
+from lookout.capture.ring import FrameRing
+from lookout.commands import parse_line
+from lookout.decide.fake import FakeDecider
+from lookout.safety.gate import SafetyGate
+from lookout.safety.killswitch import KillSwitch
+from lookout.tasks import TaskStore
+from lookout.types import Frame
 
 
 def run(coro):

@@ -1,0 +1,37 @@
+# Tandem's settings. Copy this to ~/.config/lookout/config.toml and change what differs on your machines.
+# Check it with `make doctor`, then quit and reopen Tandem.
+
+# --- Chat model: answers, sees the screen, calls tools ----------------------
+# Any OpenAI-compatible server. The model needs vision AND tool calls.
+chat_url = "http://localhost:1234/v1"       # LM Studio 1234, Ollama 11434, llama.cpp 8080, vLLM 8000
+chat_model = "qwen4-35b-a3b"                # the id your server lists at /v1/models
+# chat_key_file = "~/.config/tandem/key"    # a file with the server's key, if it wants one
+# Sent with every chat request. This turns Qwen's thinking off, which keeps answers fast. {} if your model has none.
+chat_extra = { chat_template_kwargs = { enable_thinking = false } }
+
+# --- Speech to text ---------------------------------------------------------
+# http(s)://.../v1  any server with OpenAI's /v1/audio/transcriptions
+# ws://...          server/stt in this repo: transcribes while you talk, so answers start sooner
+speech_url = "http://localhost:8080/v1"
+# speech_model = "whisper-1"                # only if your server needs a name
+# speech_key_file = "~/.config/tandem/key"  # empty = the chat key
+
+# --- You --------------------------------------------------------------------
+# The languages you speak. Words heard in another language are then treated as misheard. Empty = any.
+# languages = ["English"]
+
+# --- Optional ---------------------------------------------------------------
+# A SearXNG with JSON output on. Without it, web searches only open the results page and Tandem cannot read them.
+# search_url = "http://localhost:8888/search"
+# search_ssh = "myserver"                   # if it can only be reached from another machine
+
+# A command that searches your notes. The question is added as the last argument; it prints text,
+# or JSON like {"results": [{"title": "...", "text": "..."}]}.
+# notes_command = ["rg", "-i", "-m", "5", "--no-heading", "-g", "*.md", "-e"]
+
+# Yes/no checks before risky clicks. "chat" asks the chat model; "d1" a Liquid d1 server (base_urls.d1).
+# decider = "chat"
+
+# Other machines Tandem may run read-only commands on: what you call it = its ssh host.
+# [machines]
+# studio = "studio"

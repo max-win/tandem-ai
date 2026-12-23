@@ -12,68 +12,14 @@ from websockets.asyncio.server import unix_serve
 
 import pytest
 
-from freefall.cli import build_parser, doctor_fixes, doctor_notes, main, serve_notes
-from freefall.commands import Command, parse_all, parse_line
-from freefall.config import Config
-from freefall.providers import get_provider
-from freefall.providers.fake import DEMO_SCRIPT
-from freefall.server import Hub
-from freefall.server.dispatch import DryRunOnly, WireSink
-from freefall.server.session import HEADER, Session
-
-ALL_OK = [("Screen Recording", "ok", ""), ("Input Monitoring", "ok", ""), ("Post events", "ok", ""),
-          ("Accessibility", "ok", ""), ("Microphone", "ok", "")]
-
-
-def _clear_keys(monkeypatch):
-    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
-                 "OPENROUTER_API_KEY", "TYPESAFE_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
-
-
-def test_doctor_all_good(monkeypatch):
-    _clear_keys(monkeypatch)
-    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
-    monkeypatch.setenv("OPENAI_API_KEY", "x")
-    assert doctor_fixes(ALL_OK, {"openrouter", "openai"}, set(), Config()) == []
-    assert doctor_notes(Config()) == []
-
-
-def test_doctor_explains_missing_permissions_and_keys(monkeypatch):
-    _clear_keys(monkeypatch)
-    perms = [("Screen Recording", "MISSING", ""), ("Accessibility", "ok", ""), ("Microphone", "DENIED", "")]
-    fixes = doctor_fixes(perms, set(), set(), Config(), host_app="Terminal")
-    text = "\n".join(fixes)
-    assert len(fixes) == 3
-    assert "Screen Recording is off" in text and "turn on Terminal" in text
-    assert "Privacy_ScreenCapture" in text
-    assert "Microphone is blocked for Terminal" in text
-    assert "No model is reachable" in text and "fake:demo" in text
-    assert not any("MISSING" in f for f in fixes)
-    assert "offline 'local' checker" in doctor_notes(Config())[0]
-
-
-def test_doctor_points_to_a_model_you_have_a_key_for(monkeypatch):
-    _clear_keys(monkeypatch)
-    monkeypatch.setenv("GEMINI_API_KEY", "x")
-    fixes = doctor_fixes(ALL_OK, {"gemini"}, set(), Config(provider="anthropic:claude-haiku-5-5"))
-    assert any("needs ANTHROPIC_API_KEY" in f and "--provider gemini:" in f for f in fixes)
-
-
-def test_doctor_local_server_counts_as_a_model(monkeypatch):
-    _clear_keys(monkeypatch)
-    fixes = doctor_fixes(ALL_OK, set(), {"ollama"}, Config(provider="ollama:llama3", decider="local"))
-    assert fixes == []
-
-
-def test_serve_falls_back_to_local_decider(monkeypatch):
-    _clear_keys(monkeypatch)
-    cfg = Config(provider="fake:demo", decider="openai:gpt-6-luna")
-    notes = serve_notes(cfg)
-    assert cfg.decider == "local" and len(notes) == 1 and "offline" in notes[0]
-    cfg = Config(provider="openrouter:google/gemini-3.1-flash-lite", decider="local")
-    assert "OPENROUTER_API_KEY" in serve_notes(cfg)[0]
-
+from lookout.cli import build_parser
+from lookout.commands import Command, parse_all, parse_line
+from lookout.config import Config
+from lookout.providers import get_provider
+from lookout.providers.fake import DEMO_SCRIPT
+from lookout.server import Hub
+from lookout.server.dispatch import DryRunOnly, WireSink
+from lookout.server.session import HEADER, Session
 
 def test_serve_parser_accepts_provider_flags():
     args = build_parser().parse_args(["serve", "--port", "9999", "--provider", "fake:demo", "--decider", "local"])
@@ -191,8 +137,3 @@ def test_scripted_sink_refuses_each_line_outside_dry_run():
     res = asyncio.run(WireSink(s, scripted=True).execute(parse_line("click 640 360"), None))
     assert res.error == "dry_run_only"
     s.tasks.close()
-
-
-def test_cli_refuses_live_with_scripted_model(capsys):
-    assert main(["run", "--live", "--yes-live", "--provider", "fake:demo", "--text", "hi", "--no-tap"]) == 2
-    assert "dry-run only" in capsys.readouterr().out

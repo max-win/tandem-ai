@@ -10,15 +10,13 @@ import pytest
 from PIL import Image
 from websockets.asyncio.server import unix_serve
 from websockets.asyncio.client import unix_connect
-from mcp.shared.memory import create_connected_server_and_client_session
 
-from freefall.config import Config
-from freefall.mcp import build
-from freefall.providers.fake import FakeProvider
-from freefall.server import Hub
-from freefall.server.session import HEADER, Session
-from freefall.server.dispatch import stale
-from freefall.commands import parse_line
+from lookout.config import Config
+from lookout.providers.fake import FakeProvider
+from lookout.server import Hub
+from lookout.server.session import HEADER, Session
+from lookout.server.dispatch import stale
+from lookout.commands import parse_line
 
 
 def frame(seq=17, color="white"):
@@ -57,7 +55,7 @@ async def client(mode="dry-run"):
                 mode=mode,
                 modes=["dry-run", "background", "drive"],
             )
-            await until(ws, "session.created", brain="freefall/0.2")
+            await until(ws, "session.created", brain="lookout/0.2")
             await until(ws, "computer.label.updated", label="Listening")
             await ws.send(frame())
             await send(ws, "media.frame.meta", seq=17, display=7)
@@ -87,7 +85,7 @@ def test_streaming_and_audio(monkeypatch):
             yield 'done "ok"'
 
     monkeypatch.setattr(
-        "freefall.server.session.get_provider", lambda *_: Planner()
+        "lookout.server.session.get_provider", lambda *_: Planner()
     )
 
     async def run():
@@ -169,7 +167,7 @@ def test_consent_confirmation_and_revocation():
 
 def test_stale_replans(monkeypatch):
     planner = FakeProvider(script=["click 2 3\npress space\n", 'done "new"'])
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("lookout.server.session.get_provider", lambda *_: planner)
 
     async def run():
         async with client() as (ws, s):
@@ -203,7 +201,7 @@ def test_brain_rejects_browser_origins_and_bad_handshakes(monkeypatch):
     from websockets.asyncio.client import connect
     from websockets.asyncio.server import serve as listen
     from websockets.exceptions import InvalidStatus, ConnectionClosedError
-    from freefall import server
+    from lookout import server
 
     async def run():
         ready = asyncio.get_running_loop().create_future()
@@ -236,100 +234,24 @@ def test_brain_rejects_browser_origins_and_bad_handshakes(monkeypatch):
         asyncio.run(run())
 
 
-def test_http_auth(monkeypatch):
-    import httpx
-    import secrets
+def test_control_calls():
+    """What scripts use over the local control socket (app/scripts/brain_ctl.py)."""
 
-    monkeypatch.delenv("FREEFALL_MCP_TOKEN", raising=False)
-    with pytest.raises(ValueError, match="FREEFALL_MCP_TOKEN"):
-        build(http=True).streamable_http_app()
-    token = secrets.token_hex(32)
-    monkeypatch.setenv("FREEFALL_MCP_TOKEN", token)
     async def run():
-        app = build(http=True).streamable_http_app()
-        async with (
-            app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8766") as c,
-        ):
-            auth = ("Authorization", "Bearer " + token)
-            for headers in ([], [("Authorization", "Bearer wrong")], [auth, auth]):
-                assert (await c.post("/mcp", headers=headers)).status_code == 401
-            response = await c.post("/mcp", headers=[auth, ("Accept", "application/json, text/event-stream")],
-                                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-            assert response.status_code == 200 and "freefall_observe" in response.text
-
-    asyncio.run(run())
-
-
-def test_sdk_tools():
-    async def run():
-        async with (
-            client() as (ws, s),
-            create_connected_server_and_client_session(build(s)) as c,
-        ):
-            tools = (await c.list_tools()).tools
-            assert len(tools) == 9 and all(
-                t.description and t.inputSchema for t in tools
-            )
-            assert (await c.call_tool("freefall_observe", {})).content[
-                1
-            ].mimeType == "image/jpeg"
-            assert (await c.call_tool("freefall_set_mode", {"mode": "drive"})).isError
+        async with client() as (ws, s):
+            assert (await s.call("observe"))["seq"] == 17
+            with pytest.raises(ValueError):
+                await s.call("set_mode", mode="drive")
             q = dict(name="ok", kind="predicate", instructions="Ready?")
-            assert (
-                "probability"
-                in (await c.call_tool("freefall_decide", {"questions": [q]})).content[0].text
-            )
-            assert (
-                "denied"
-                in (await c.call_tool("freefall_act", {"lines": ['type "sudo test"']}))
-                .content[0]
-                .text
-            )
-            assert (await c.call_tool("freefall_act", {"lines": ["click 500 500"]})).isError
-            result = await c.call_tool("freefall_run_task", {"text": "hello"})
-            key = json.loads(result.content[0].text)["task_id"]
+            assert "probability" in str(await s.call("decide", questions=[q]))
+            assert "denied" in str(await s.call("act", lines=['type "sudo test"']))
+            with pytest.raises(ValueError):
+                await s.call("act", lines=["click 500 500"])
+            key = (await s.call("run_task", text="hello"))["task_id"]
             await until(ws, "computer.commands")
-            assert not (await c.call_tool("freefall_stop", {})).isError
-            assert (
-                "stopped"
-                in (await c.call_tool("freefall_task_status", {"id": key})).content[0].text
-            )
-            assert "hello" in (await c.call_tool("freefall_tasks", {})).content[0].text
-
-    asyncio.run(run())
-
-
-def test_fallback_starts_capture_and_simulates(monkeypatch, tmp_path):
-    from freefall.mcp import Bridge
-    from freefall.capture.capturer import Capturer
-    from freefall.types import DisplayGeometry, Frame
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("freefall.mcp.socket_path", lambda _: "unused")
-    monkeypatch.setattr(
-        "freefall.mcp.load_config", lambda: Config(provider="fake", decider="fake")
-    )
-    display = DisplayGeometry(1, 0, 0, 128, 96, 1)
-    monkeypatch.setattr("freefall.capture.displays.pick_display", lambda _: display)
-    monkeypatch.setattr("freefall.capture.backends.make_backend", lambda *_: None)
-
-    def fake_start(self):
-        self.ring.push(Frame(frame()[13:], 128, 96, 0, display=display))
-        return self
-
-    monkeypatch.setattr(Capturer, "start", fake_start)
-
-    async def run():
-        bridge = Bridge()
-        try:
-            assert (await bridge.call("observe"))["mode"] == "dry-run"
-            assert "simulated" in (await bridge.call("act", lines=["click 2 3"]))[0]
-            for mode in ("background", "drive"):
-                with pytest.raises(ValueError):
-                    await bridge.call("set_mode", mode=mode)
-        finally:
-            await bridge.close()
+            await s.call("stop")
+            assert (await s.call("task_status", id=key))["state"] == "stopped"
+            assert "hello" in str(await s.call("tasks"))
 
     asyncio.run(run())
 
@@ -337,7 +259,7 @@ def test_fallback_starts_capture_and_simulates(monkeypatch, tmp_path):
 def test_confirmation_approval_and_task_events(monkeypatch):
     # A background task needs a non-scripted planner (fake: runs in dry-run only),
     # so stand one in under a real-looking spec.
-    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: FakeProvider())
+    monkeypatch.setattr("lookout.server.session.get_provider", lambda *_: FakeProvider())
 
     async def run():
         async with client("background") as (ws, s):
