@@ -57,7 +57,7 @@ Tested on one setup only: a **Mac Studio (M5 Max, 128 GB)** runs the models and 
 | Say | What happens |
 |---|---|
 | "What does this error mean?" | answers from the screen |
-| "Scroll down", "next tab", "go back" | does it at once, without the model (with computer use on) |
+| "Scroll down", "next tab", "click Refresh" | does it at once, without the model (with computer use on) |
 | "Add a line after the second paragraph saying ..." | writes at that place |
 | "Make this shorter" | rewrites the field you are in |
 | "Find the invoice from March" | shows the file in Finder |
@@ -91,7 +91,7 @@ The code, its folders and its settings keep the app's earlier name, Lookout.
 ## Credits
 
 - Tandem started as a fork of [Freefall](https://github.com/walidboulanouar/freefall) by Walid Boulanouar and contributors (MIT), and still builds on its app, brain and safety gate.
-- Asking Chrome for its page and doing plain requests without the model are ideas from [Skyfall](https://github.com/PycKamil/skyfall) (MIT).
+- Asking Chrome for its page and doing plain requests without the model are ideas from [Skyfall](https://github.com/PycKamil/skyfall) (MIT). Clicking a thing by its exact name without the model, leaving out the picture when it is not needed, and scoring everyday jobs by what really changed are ideas from [TerpPilot](https://github.com/OnlyTerp/TerpPilot) (Apache 2.0); no code of it is used here.
 - Speech runs on [cohere-metal](https://github.com/BradleyFarquharson/cohere-metal) by Bradley Farquharson (MIT) and Cohere Labs' Transcribe 2.0 model (Apache 2.0).
 
 Tandem is an independent project, not affiliated with or endorsed by OpenAI. Skydive is OpenAI's product; no code or model of it is used here.

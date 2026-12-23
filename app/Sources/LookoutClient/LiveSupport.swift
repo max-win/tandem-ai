@@ -58,6 +58,7 @@ public enum AXSearch {
             seen += 1
             let n = node.snapshot()
             if isSecure(role: n.role, subrole: n.subrole) { continue }  // and nothing under it
+            if isPlaceholder(role: n.role, title: n.title, label: n.label, height: n.frame?.height) { continue }
             var inner = clip
             if let f = n.frame, f.width > 1, f.height > 1 {
                 let shown = f.intersection(clip)
@@ -83,6 +84,13 @@ public enum AXSearch {
             if !AXNode.textRoles.contains(n.role) { stack.append(contentsOf: n.children.reversed().map { ($0, inner, inFront) }) }
         }
         return (a.localizedName, out)
+    }
+
+    /// Chromium lists the choices of a web drop-down twice: the open menu's items, and
+    /// thin ones without a name, all on top of the closed control. A click on one of
+    /// those lands on whichever choice the open menu shows there.
+    static func isPlaceholder(role: String, title: String, label: String, height: CGFloat?) -> Bool {
+        role == "AXMenuItem" && title.isEmpty && label.isEmpty && (height ?? 0) < 8
     }
 
     /// The first text inside a list row, which has no name of its own.

@@ -54,7 +54,7 @@ To keep it running, make a LaunchAgent with `KeepAlive`.
 | `src/lookout/live/sketch.py` | the whiteboard: when it may open, what it draws |
 | `src/lookout/live/wake.py` | the wake word |
 | `src/lookout/live/resolve.py` | finds "the Search button" on the screen |
-| `src/lookout/live/instant.py` | "scroll down", "next tab": done without the model |
+| `src/lookout/live/instant.py` | "scroll down", "next tab", "click Refresh": done without the model |
 | `src/lookout/safety` | what needs the user's confirmation |
 | `app/Sources/LookoutApp` | menu, settings, history, onboarding |
 | `app/Sources/LookoutClient` | bar and bubble, drawings, microphone, screen capture, input |
@@ -62,6 +62,7 @@ To keep it running, make a LaunchAgent with `KeepAlive`.
 
 - **To add a tool:** a `_tool(...)` in `prompts.py`, a `tool_NAME` in `agent.py`, its name in the handler table there, a test.
 - **Tests:** `make test-python` and `app/scripts/test.sh` (plain `swift test` may pick the wrong compiler). They use no network, no models and no real input; keep it so.
+- **`bench/run.py`** gives the running app 18 everyday jobs in a practice Chrome window and counts what really changed. It takes over the screen for about two and a half minutes: ask the user first. Run it before and after a change to the prompts, the list of elements or clicking, twice each, because the model is not the same every time. Keep only what scores better or is faster at the same score.
 - **Prompts are read again for every reply.** Keep them short, and try a change on the real model with several sentences, in each language the user speaks.
 - **Do not loosen the safety gate,** the read-only list in `shell.py`, or the rule that sending, deleting and buying need the user's own words, unless the user asks for exactly that.
 - Exact versions for dependencies. No telemetry. No keys, names or addresses of anyone's machines in the repo.

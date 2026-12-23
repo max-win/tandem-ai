@@ -1,4 +1,4 @@
-"""Requests that need no model: "scroll down", "next tab", "go back".
+"""Requests that need no model: "scroll down", "next tab", "go back", "click Refresh".
 
 Only when that is all the user said, and only keys that do the same thing in the
 app in front ("go back" is a page in a browser; in Notes the same keys change the
@@ -39,3 +39,46 @@ def instant(text: str) -> tuple[str, set[str] | None] | None:
         return None
     t = _POLITE.sub("", t).strip(" .,!?。，！？、")
     return next(((step, apps) for p, step, apps in _COMPILED if p.fullmatch(t)), None)
+
+
+# ------------------------------------------------------------ "click Refresh"
+_CLICK = re.compile(r"(?:click|press|tap|hit|select)(?: on)?\s+(?:the )?(?P<name>.+?)(?: (?P<kind>button|link|tab))?|"
+                    r"(?:点一下|點一下|按一下|点击|點擊|点|點|按)\s*[「“\"]?(?P<zh>.+?)[」”\"]?(?:按钮|按鈕|键|鍵)?", re.I)
+_KINDS = {"button": {"AXButton", "AXMenuButton", "AXPopUpButton"}, "link": {"AXLink"}, "tab": {"AXTab", "AXRadioButton"}}
+_ANY = set().union(*_KINDS.values()) | {"AXCheckBox"}
+
+
+def _plain(name: object) -> str:
+    return " ".join(str(name or "").lower().split()).strip(" .…。，,!?！？\"'")
+
+
+def _called(text: str, elements: list[dict]) -> tuple[list[dict], list[dict]]:
+    """What the user said to click: the things that can be clicked, and everything of that name."""
+    t = " ".join(text.split()).strip(" .,!?。，！？、")
+    m = _CLICK.fullmatch(_POLITE.sub("", t)) if len(t) <= 80 else None
+    if m is None:
+        return [], []
+    names = {_plain(m["zh"])} if m["zh"] else {_plain(m["name"]), _plain(f"{m['name']} {m['kind'] or ''}")}
+    names.discard("")
+    hits = [e for e in elements if e.get("front") is not False and e.get("w", 0) > 1 and e.get("h", 0) > 1
+            and names & {_plain(e.get(k)) for k in ("title", "label")}]
+    roles = _KINDS[m["kind"].lower()] if m["kind"] else _ANY
+    return [e for e in hits if e.get("role") in roles and not e.get("off")], hits
+
+
+def named(text: str, elements: list[dict]) -> dict | None:
+    """The one thing in the front window called exactly what the user said to click.
+    None when nothing or more than one thing has that name: the model looks then."""
+    can, hits = _called(text, elements)
+    if len(can) != 1:
+        return None
+    e = can[0]
+    # Text and pictures of that name count against it as well, unless they are inside it.
+    inside = all(e["x"] - 2 <= o["x"] + o["w"] / 2 <= e["x"] + e["w"] + 2 and e["y"] - 2 <= o["y"] + o["h"] / 2 <= e["y"] + e["h"] + 2 for o in hits)
+    return e if inside else None
+
+
+def twice(text: str, elements: list[dict]) -> tuple[int, str]:
+    """How many things have the name they said to click, and that name."""
+    can, _ = _called(text, elements)
+    return len(can), str(can[0].get("title") or can[0].get("label")) if can else ""

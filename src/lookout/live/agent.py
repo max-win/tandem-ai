@@ -33,7 +33,7 @@ from .base import LiveBackend, LiveEvent, Usage
 from .memory import clean_terminal, plain_title
 from . import prefs, search, shell
 from .guide import SAME, Guide, changed_outside
-from .instant import instant
+from .instant import instant, named, twice
 from .sketch import Sketches, asked
 from ..config import current
 from .prompts import ACT_PROMPT, ACT_TOOLS, WATCH_PROMPT, WATCH_TOOLS, told  # noqa: F401
@@ -160,6 +160,9 @@ def asks_to_submit(text: str) -> bool:
             return True
     return False
 
+PAGE_END = re.compile(r"(?:the )?(bottom|end|top|start)(?: of (?:the |this )?\w+)?", re.I)
+OPENS_A_LIST = {"AXMenuItem", "AXPopUpButton", "AXMenuButton", "AXMenuBarItem", "AXComboBox"}
+CLICK_WORDS = re.compile(r"\b(?:click|press|tap|hit|select)\b|[点點按]", re.I)
 REF = re.compile(r'@(?:"([^"]+)"|\'([^\']+)\'|(t\d+)\b)')
 RAW_TOLERANCE_PX = 16
 ITEM_ROLES = {"AXTextField": "field", "AXTextArea": "field", "AXSearchField": "field", "AXComboBox": "field", "AXButton": "button",
@@ -291,7 +294,7 @@ class LiveAgent:
         if hasattr(self.backend, "divert"):
             self.backend.divert, self.backend.drawing = self.sketch.divert, lambda: self.sketch.on
         if hasattr(self.backend, "instant"):
-            self.backend.instant = self.instant
+            self.backend.instant, self.backend.twice = self.instant, self.twice
         prompt, tools = told(current(), self.can_act)
         await self.backend.connect(prompt + machine_notes(), tools)
         self.metrics.started_t = self.s.clock.now()
@@ -530,7 +533,7 @@ class LiveAgent:
         """The front window's buttons, fields, links and rows by name. Names, not
         numbers: Qwen4 pressed the right calculator keys in 16 of 16 sums by name and
         in 3 of 16 by number."""
-        els = await self.s.ax_query() or []
+        els = self.listed = await self.s.ax_query() or []
         wins = [*self.s.front_windows, *self.s.front_menus]
         self.refs, self.named = {}, {}
         self.listed_t = self.s.clock.now()
@@ -603,11 +606,11 @@ class LiveAgent:
     async def _scroll_to(self, name: str) -> str | None:
         """Scroll the window in use until the element called this shows: down to the
         end, then up. Returns an error, or None."""
-        shown = None
-        for way in ("down", "up"):
+        shown, end = None, PAGE_END.fullmatch(name.strip())
+        for way in (("up" if end[1].lower() in ("top", "start") else "down",) if end else ("down", "up")):
             for _ in range(SCROLL_PAGES):
                 els = [e for e in await self.s.ax_query() or [] if e.get("front") is not False]
-                if match_name(name, els):
+                if not end and match_name(name, els):
                     return None
                 was, shown = shown, sorted((e["y"], describe(e)) for e in els)
                 if shown == was:
@@ -620,7 +623,12 @@ class LiveAgent:
                 if not out or "(ok" not in out[-1]:
                     return out[-1] if out else "no result"
                 await asyncio.sleep(0.15)
-        return f"scrolled through all of it: there is no {name!r}"
+        return None if end else f"scrolled through all of it: there is no {name!r}"
+
+    def _last_ref(self, line: str) -> Found | None:
+        """What a resolved click was for."""
+        m = re.match(r"click (\d+) (\d+)$", line)
+        return next((f for f in reversed([*self.refs.values(), *getattr(self, "named", {}).values()]) if f and m and (f.x, f.y) == (int(m[1]), int(m[2]))), None)
 
     async def settle(self) -> bool:
         """Wait until the screen has shown the last command and is still. False: nothing changed."""
@@ -774,6 +782,9 @@ class LiveAgent:
                 self.last_act_t = self.s.clock.now()
                 if "denied" in status or "error" in status or "skipped" in status or "busy" in status:
                     return {"ok": False, "done": done, "error": status}
+                f = self._last_ref(resolved)
+                if f is not None and f.role in OPENS_A_LIST and len(done) < len(lines):
+                    await self.settle()  # a menu that is still opening or closing swallows the next click
                 if before is not None and not await self._moved(before):
                     return {"ok": False, "done": done[:-1], "error": "the scroll was sent but nothing on the screen moved: it is already at the end, or "
                             "the place to scroll is somewhere else (name it: scroll @\"the list\" 0 10). Do not say you scrolled."}
@@ -781,9 +792,11 @@ class LiveAgent:
 
     async def instant(self, text: str) -> tuple[dict, dict] | None:
         """Do a request that needs no model. The act arguments and result, or None: ask the model."""
-        found = instant(text) if self.can_act and not self.guide.on else None
-        if found is None:
+        if not self.can_act or self.guide.on:
             return None
+        found = instant(text)
+        if found is None:
+            return await self._click_named(text)
         step, apps = found
         await self.s.ax_query()  # which app and window are in front now
         if apps is not None and self.s.front_app not in apps:
@@ -793,6 +806,30 @@ class LiveAgent:
         self.last_tool_t = self.s.clock.now()
         self.trace.append({"t": round(self.last_tool_t, 3), "instant": step, "result": result})
         return (args, result) if result.get("ok") else None
+
+    def twice(self, text: str) -> str:
+        n, name = twice(text, getattr(self, "listed", [])) if self.can_act else (0, "")
+        return (f'[Tandem: {n} things here are called "{name}". Unless their words, now or just before, say which one, do not click: ask which, '
+                "naming what stands beside each.]") if n > 1 else ""
+
+    async def _click_named(self, text: str) -> tuple[dict, dict] | None:
+        """ "Click Refresh", when one thing on the screen is called that. What sends,
+        deletes or buys always goes to the model, with the checks that belong to it."""
+        if not CLICK_WORDS.search(text[:40]):
+            return None
+        e = named(text, await self.s.ax_query() or [])
+        if e is None or consequential(describe(e)) or consequential(text):
+            return None
+        name = str(e.get("title") or e.get("label"))
+        f = Found(int(e["x"] + e["w"] / 2), int(e["y"] + e["h"] / 2), describe(e), "ax", 0.0, 1.0, e["role"], box=(e["x"], e["y"], e["w"], e["h"]))
+        self.listed_t = self.s.clock.now()
+        result = await self.tool_act([f"click @{self._ref(f)}"])
+        self.last_tool_t = self.s.clock.now()
+        self.trace.append({"t": round(self.last_tool_t, 3), "instant": f"click {name}", "result": result})
+        if not result.get("ok"):
+            return None
+        line = f'click @"{name}"'
+        return {"lines": [line]}, {"ok": True, "done": [line + " (ok)"]}
 
     async def _moved(self, before: Frame) -> bool:
         """Whether a scroll moved anything: more than a small animation somewhere."""

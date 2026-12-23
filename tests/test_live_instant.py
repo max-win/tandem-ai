@@ -7,9 +7,9 @@ import pytest
 
 from lookout.commands import Command, parse_line
 from lookout.live.agent import LiveAgent, consequential
-from lookout.live.instant import instant
+from lookout.live.instant import instant, named, twice
 from lookout.live.resolve import Found
-from lookout.live.studio import in_their_language
+from lookout.live.studio import PROMISED, in_their_language, needs_no_picture
 
 from test_live_studio import Studio, backend
 
@@ -109,3 +109,62 @@ def test_an_instant_turn_calls_no_model_and_is_remembered():
 def test_the_language_is_named_when_nothing_changed():
     assert in_their_language("click it") == " Reply in English." and in_their_language("點一下") == " Reply in Chinese."
     assert in_their_language("où est-ce ?") == ""
+
+
+def el(name, role="AXButton", x=0, **kw):
+    return {"role": role, "title": name, "x": x, "y": 0, "w": 50, "h": 20, **kw}
+
+
+@pytest.mark.parametrize("text,name", [
+    ("Click Refresh.", "Refresh"), ("click the refresh button please", "Refresh"), ("press the Billing tab", "Billing"), ("click on Release notes", "Release notes"),
+    ("點一下重新計算", "重新計算"), ("按一下「重新計算」", "重新計算"), ("select tab", "Tab"),
+])
+def test_one_thing_of_that_name_is_clicked(text, name):
+    els = [el("Refresh"), el("Export", x=60), el("Billing", "AXRadioButton", 120), el("Release notes", "AXLink", 180), el("重新計算", x=240), el("Tab", x=300)]
+    assert named(text, els)["title"] == name
+
+
+@pytest.mark.parametrize("text,els", [
+    ("click Edit", [el("Edit"), el("Edit", x=100)]),                                   # two of them
+    ("click Refresh", [el("Refresh"), el("Refresh", "AXStaticText", 200)]),            # or the other thing of that name
+    ("click Refresh", [el("Refresh all")]), ("click Refresh", [el("Refresh", off=True)]), ("click Refresh", [el("Refresh", front=False)]),
+    ("click the Refresh link", [el("Refresh")]), ("click Refresh and then Export", [el("Refresh"), el("Export", x=60)]),
+    ("should I click Refresh", [el("Refresh")]), ("don't click Refresh", [el("Refresh")]), ("what does Refresh do", [el("Refresh")]), ("click", [el("")]),
+])
+def test_anything_less_sure_is_for_the_model(text, els):
+    assert named(text, els) is None
+
+
+def test_the_words_on_the_button_itself_are_not_a_second_thing():
+    assert named("click Refresh", [el("Refresh"), {**el("Refresh", "AXStaticText"), "x": 10, "w": 30}])
+
+
+def test_two_of_a_name_are_asked_about():
+    two = [el("Edit"), el("Edit", x=100), el("Save", x=200)]
+    assert twice("click Edit", two) == (2, "Edit") and twice("click Save", two)[0] == 1 and twice("what is this", two)[0] == 0
+
+
+@pytest.mark.parametrize("text", ['The field is focused. I will type "Ada" into it.', "I'll now click Save.", "Let me try scrolling down again. Let me scroll.", "A banner is in the way. I'll accept it first.", "我現在會把它改成高", "我来点击保存"])
+def test_a_promise_is_not_the_deed(text):
+    assert PROMISED.search(text)
+
+
+@pytest.mark.parametrize("text", ["Done. I clicked Save.", "Let me know if you want more.", "I'll keep an eye on it.", "Will you click it?", "已經點擊了更新", "Want me to open it?"])
+def test_other_words_are_no_promise(text):
+    assert not PROMISED.search(text)
+
+
+def test_the_picture_is_left_out_only_for_a_plain_action_on_a_listed_thing():
+    items = 'In Shop you can use, by exact name:\nfield "Full name"\nbutton "Archive button #2"\nmenu "Size" = Small\nbutton "重新計算"\nbutton "OK"'
+    for text in ("put Ada in the full name field", "archive invoice 12", "Set the size to Large", "請點一下重新計算"):
+        assert needs_no_picture(text, items), text
+    for text in ("click the red circle", "what does Archive do?", "resize it", "click the archives", "press ok", "how do I archive this"):
+        assert not needs_no_picture(text, items), text
+
+
+def test_the_bottom_of_the_page_is_a_place_to_scroll_to():
+    from lookout.live import agent
+    for name in ("bottom", "bottom of page", "the end of the list", "Top"):
+        assert agent.PAGE_END.fullmatch(name), name
+    for name in ("Load archive", "bottom drawer", "top sellers"):
+        assert not agent.PAGE_END.fullmatch(name), name

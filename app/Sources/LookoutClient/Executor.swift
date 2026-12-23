@@ -828,6 +828,10 @@ public final class Executor {
         // AX first.
         switch preferAX ? cmd : .wait(ms: 0) {
         case .click(_, _, let button, let count) where button == .left && count == 1:
+            if let p = cursor, Self.isChromium(pid), let under = app.covered(at: p) {
+                let name = [under.title, under.label].first { !$0.isEmpty } ?? "it"
+                return fail("covered: nothing was clicked, something lies on top of \"\(name)\" (a banner or a dialog). Deal with that first, then click it")
+            }
             if let p = cursor, let hit = app.elementOrDeepest(at: p) {
                 if let out = axClick(hit, planned: planned, cursor: p) { return out }
             }

@@ -179,7 +179,44 @@ public struct AXNode: CustomStringConvertible {
         // view group: when walking down from the hit finds nothing smaller, walk the
         // windows instead.
         if let d = deepest(from: [h]), !CFEqual(d.element, h.element) { return d }
+        // On a web page the answer is exact: something without a name lies on top there
+        // (a banner), and what is under it must not be pressed through it.
+        if h.role != "AXWebArea", h.isInWebPage { return h }
         return deepest(from: allWindows) ?? h
+    }
+
+    /// The button, link or field at `p` on a web page when something else lies on top
+    /// of it there (a banner, a dialog): a click would not reach it.
+    func covered(at p: CGPoint) -> AXNode? {
+        guard let top = element(at: p), top.role == "AXGroup", top.isInWebPage else { return nil }
+        var best: (AXNode, CGFloat)?
+        var stack = allWindows, seen = 0
+        while let n = stack.popLast(), seen < 4000 {
+            seen += 1
+            if CFEqual(n.element, top.element) { continue }  // and nothing inside it: that is on top as well
+            guard let f = n.frame, f.contains(p) || n.role == "AXWindow" else { continue }
+            if Self.pressRoles.contains(n.role) || n.isText, best == nil || f.width * f.height <= best!.1 { best = (n, f.width * f.height) }
+            stack.append(contentsOf: n.children)
+        }
+        guard let under = best?.0 else { return nil }
+        // A card that is one big link holds its own parts; they do not cover it.
+        var node = top.parent
+        for _ in 0..<40 {
+            guard let n = node else { break }
+            if CFEqual(n.element, under.element) { return nil }
+            node = n.parent
+        }
+        return under
+    }
+
+    var isInWebPage: Bool {
+        var node: AXNode? = self
+        for _ in 0..<40 {
+            guard let n = node else { return false }
+            if n.role == "AXWebArea" { return true }
+            node = n.parent
+        }
+        return false
     }
 
     /// Depth-first search, bounded so a huge tree cannot stall the executor.

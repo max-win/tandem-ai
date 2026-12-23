@@ -73,6 +73,12 @@ CLAIMED_ACTION = re.compile(
 FAKE_ACTION_NUDGE = (
     "You did not call any tool, so nothing was done on the Mac. If the user asked for that action, "
     "call the tool now (open_app, quit_app, write, edit or undo). If they did not, answer without saying you did it.")
+# "I will type it now." and then nothing.
+PROMISED = re.compile(
+    r"\b(?:I(?:'ll| will|'m going to| am going to)|let me)(?: now| then| also| just| try to)* (?:type|click|press|change|set|scroll|save|open|select|choose|add|fill|enter|write|put|do|try|accept|dismiss|close)\b"
+    r"|我(?:现在|現在|接着|接著|这就|這就)?(?:会|會|将|將|来|來|要|再)+(?:把|点|點|按|输入|輸入|打开|打開|选|選|填|改|保存|儲存|滚|滾)", re.I)
+PROMISE_NUDGE = ("You said you would do something but called no tool, so it was not done. If their request still needs it, do all that is left of it now, in one call. "
+                 "Otherwise say in one short sentence what is done, and promise nothing.")
 # Thinking is off, but when it is unsure what the user wants Qwen may still think
 # in the reply itself, always in these words. Never shown or kept (one such reply in
 # the history and the next ones do it too): it is stopped and asked again.
@@ -93,6 +99,23 @@ _MAYBE_THINKING = re.compile(r"(?:\b(?:the\s+)?user\b[^.!?\n]{0,40}|\bthe(?:\s+\
 # A click can work and show nothing. "Do it another way" made the model double-click a button it had just pressed.
 NOTHING_CHANGED = ("Nothing on the screen changed after those actions. A click that says ok was made, and some show nothing: never click the same thing again, "
                    "also not with double. If the user's request needs something else, do that; otherwise say you clicked it and that nothing visible changed.")
+
+
+PLAIN_ACT = re.compile(r"^\W*(?:(?:please|can you|could you|now|ok|okay)\W+)*(?:click|press|tap|tick|untick|check|uncheck|select|choose|set|put|type|add|change|turn|switch|archive|open)\b|^\W*(?:請|请|幫我|帮我)?(?:點|点|按|選|选|輸入|输入)", re.I)
+
+
+
+def needs_no_picture(text: str, extra: str) -> bool:
+    """A plain action on something that is on the list by name. The picture takes the model
+    a second to look at, and it looks at one after the action anyway."""
+    if not PLAIN_ACT.search(text):
+        return False
+    said = " ".join(text.lower().split())
+    for name in re.findall(r'^(?:field|item|button|menu|checkbox|row|tab|link) "([^"\n]+)"', extra, re.M):
+        name = re.sub(r"(?: (?:field|item|button|menu|checkbox|row|tab|link))?(?: #\d+)?$", "", name.lower())
+        if len(name) > 2 and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", said) or len(name) > 1 and not name.isascii() and name in said:
+            return True
+    return False
 
 
 def in_their_language(text: str) -> str:
@@ -213,6 +236,7 @@ class StudioLiveBackend:
         self.items = None
         self.window = None  # the front window in frame pixels
         self._asked = ""  # the request being answered
+        self.twice = None  # a note when more than one thing has the name they said
         self.instant = None  # does "scroll down" and the like at once; None back means it is for the model
         self.divert = None  # while a drawing is up: takes what the user says; None back means it is not about it
         self.drawing = None  # whether one is up
@@ -364,6 +388,8 @@ class StudioLiveBackend:
             want = "" if sketch.asked(text) else self.board_wanted(text)
             hint = (sketch.PENDING.format(want[:200], sketch.language(want)) if want
                     else sketch.note(text) or sketch.note(sketch.whole(self._turns, text)))
+        if not hint and self.twice is not None:
+            hint = self.twice(text)
         if hint:
             extra = f"{extra}\n\n{hint}" if extra else hint
         return [{"role": "system", "content": self.system + prefs.block()}, *self.history, self._user_message(text, extra), *pre]
@@ -778,7 +804,9 @@ class StudioLiveBackend:
         if extra:
             content.append({"type": "text", "text": extra})
         f = self.frame
-        if f is not None:
+        if needs_no_picture(text, extra):
+            content.append({"type": "text", "text": "(No picture this time, only the list above. If what they mean is not on it, still act: describe it and it is looked for on the screen.)"})
+        elif f is not None:
             content.append({"type": "text", "text": f"Current screen ({f.width}x{f.height}):"})
             url = "data:image/jpeg;base64," + base64.b64encode(f.jpeg).decode()
             content.append({"type": "image_url", "image_url": {"url": url}})
@@ -958,7 +986,7 @@ class StudioLiveBackend:
             content, calls = await self._chat(
                 [*messages, {"role": "assistant", "content": content}, {"role": "user", "content": FAKE_ACTION_NUDGE}],
                 tools=True, show=show)
-        limit = ACT_ROUNDS if self.can_act else ACTION_ROUNDS
+        limit, promised = ACT_ROUNDS if self.can_act else ACTION_ROUNDS, False
         shots: list[dict] = []
         for rounds in range(limit + 1):
             waits = {}
@@ -1006,6 +1034,10 @@ class StudioLiveBackend:
             if not more and waits:
                 messages.append({"role": "user", "content": WRAP_UP})
             content, calls = await self._chat(messages, tools=more, show=show)
+            if more and not calls and not promised and PROMISED.search(content or ""):
+                promised = True
+                messages += [{"role": "assistant", "content": content}, {"role": "user", "content": PROMISE_NUDGE}]
+                content, calls = await self._chat(messages, tools=True, show=show)
             if not more:
                 break
         content = strip_tool_markup(content)
