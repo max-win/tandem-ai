@@ -3,6 +3,8 @@
 import asyncio
 import json
 
+from types import SimpleNamespace
+
 import pytest
 
 from lookout.commands import Command, parse_line
@@ -168,3 +170,25 @@ def test_the_bottom_of_the_page_is_a_place_to_scroll_to():
         assert agent.PAGE_END.fullmatch(name), name
     for name in ("Load archive", "bottom drawer", "top sellers"):
         assert not agent.PAGE_END.fullmatch(name), name
+
+
+def test_a_field_that_is_only_clicked_says_that_nothing_is_typed_yet():
+    from lookout.live.agent import ONLY_FOCUSED, LiveAgent
+    from lookout.live.resolve import Found
+
+    a = LiveAgent.__new__(LiveAgent)
+    a.can_act, a.act_lock = True, asyncio.Lock()
+    a.refs = {"t1": Found(10, 20, "AXTextField 'Full name'", "ax", 0.0, 1.0, "AXTextField")}
+    a.s = SimpleNamespace(clock=SimpleNamespace(now=lambda: 0.0), ring=SimpleNamespace(newest=lambda: None))
+
+    async def resolve(line):
+        return ("click 10 20" if line.startswith("click") else line), None
+
+    async def live_act(lines):
+        return [f"{x} (ok)" for x in lines]
+
+    a._resolve_line, a.s.live_act = resolve, live_act
+    done = asyncio.run(a.tool_act(['click @"Full name"']))["done"]
+    assert done == ['click @"Full name" (ok) ' + ONLY_FOCUSED]
+    done = asyncio.run(a.tool_act(['click @"Full name"', 'type "Ada"']))["done"]
+    assert done == ['click @"Full name" (ok)', 'type "Ada" (ok)']

@@ -93,6 +93,8 @@ def say(text):
 
 def do(i: int, chrome: str) -> dict:
     job, t = JOBS[i], time.monotonic()
+    if now_job[0] != i:
+        states.pop(i, None)  # the page is loaded again
     now_job[0] = i
     while i not in states and time.monotonic() - t < 5:
         time.sleep(0.05)
@@ -124,6 +126,7 @@ def do(i: int, chrome: str) -> dict:
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--only", default="", help="names of jobs, with commas")
+    p.add_argument("--times", type=int, default=1, help="how often to go through them; with --only, name two jobs or more")
     p.add_argument("--label", default="")
     p.add_argument("--env", action="append", default=[], help="NAME=VALUE for the app, to compare two versions")
     p.add_argument("--out", type=Path, help="write the whole record here (JSON)")
@@ -140,7 +143,7 @@ def main():
                         f"--app=http://127.0.0.1:{server.server_port}/job/{todo[0]}"], check=True)
         time.sleep(5)
         chrome = next(iter(pids("Google Chrome") - had), "")
-        for i in todo:
+        for i in todo * a.times:
             r = do(i, chrome)
             results.append(r)
             print(f"{'right' if r['ok'] else 'WRONG'}  {r['job']:16} first {r['first'] or '-':>5}  last {r['last'] or '-':>5}  {r['why']}", flush=True)

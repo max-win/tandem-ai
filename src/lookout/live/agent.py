@@ -160,6 +160,8 @@ def asks_to_submit(text: str) -> bool:
             return True
     return False
 
+FIELDS = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"}
+ONLY_FOCUSED = "[the cursor is in it, nothing is typed yet: if they gave you text for it, call act again now to type it]"
 PAGE_END = re.compile(r"(?:the )?(bottom|end|top|start)(?: of (?:the |this )?\w+)?", re.I)
 OPENS_A_LIST = {"AXMenuItem", "AXPopUpButton", "AXMenuButton", "AXMenuBarItem", "AXComboBox"}
 CLICK_WORDS = re.compile(r"\b(?:click|press|tap|hit|select)\b|[点點按]", re.I)
@@ -783,6 +785,8 @@ class LiveAgent:
                 if "denied" in status or "error" in status or "skipped" in status or "busy" in status:
                     return {"ok": False, "done": done, "error": status}
                 f = self._last_ref(resolved)
+                if f is not None and f.role in FIELDS and len(done) == len(lines):
+                    done[-1] += " " + ONLY_FOCUSED
                 if f is not None and f.role in OPENS_A_LIST and len(done) < len(lines):
                     await self.settle()  # a menu that is still opening or closing swallows the next click
                 if before is not None and not await self._moved(before):
