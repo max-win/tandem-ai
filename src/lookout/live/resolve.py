@@ -83,7 +83,7 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) ->
     if not target_words:
         s = 0.6 if roles else 0.0
     else:
-        hit = sum(1 for w in target_words if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if len(x) > 2))
+        hit = sum(1 for w in target_words if w in cw or any(x.startswith(w) or len(x) > 3 and w.startswith(x) for x in cw if len(x) > 2))  # "allow" is not "All iCloud"
         s = hit / len(target_words)
     role = c.get("role", "")
     if roles:

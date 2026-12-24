@@ -181,6 +181,8 @@ def test_a_place_is_not_the_thing_in_it():
     els = [el("Media Pool", role="AXCheckBox"), el("Thumbnail View", role="AXCheckBox")]
     assert match_ax("the clip thumbnail in the Media Pool", els) is None
     assert match_ax("Media Pool", els)
+    row = {"role": "AXRow", "label": "All iCloud", "x": 1, "y": 1, "w": 99, "h": 20}
+    assert match_ax("Allow", [row]) is None  # it once clicked this for a permission dialog
     menus = [el("File", role="AXMenuBarItem"), el("File", role="AXStaticText", x=500), el("Edit", role="AXMenuBarItem")]
     for name in ("File menubar", "File menu", "File in the menu bar", "File menu bar"):
         assert match_ax(name, menus)[0]["x"] == 100, name

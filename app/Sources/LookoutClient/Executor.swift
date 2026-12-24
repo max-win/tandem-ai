@@ -103,6 +103,23 @@ public final class Executor {
         }
         return out
     }
+    /// Whose windows ask the user for a permission or a password. Tandem never answers those.
+    static let permissionAgents: Set<String> = ["UserNotificationCenter", "SecurityAgent", "CoreServicesUIAgent", "universalAccessAuthWarn", "coreautha"]
+
+    /// A macOS permission or password dialog is at this point, in front or half covered. Replaceable in tests.
+    public lazy var asksForPermission: (CGPoint) -> Bool = { p in
+        Self.permissionDialog(at: p, in: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
+    }
+
+    static func permissionDialog(at p: CGPoint, in info: [[String: Any]]) -> Bool {
+        info.contains { w in
+            guard let name = w[kCGWindowOwnerName as String] as? String, permissionAgents.contains(name),
+                  (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+            return CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(p)
+        }
+    }
+
     /// The `off_target_window` error line for the brain, plus a note for the
     /// user only. Another app's name never goes to the brain or a model: the
     /// error says just "blocked by another app's window", and the owner's name
@@ -182,6 +199,10 @@ public final class Executor {
             case .submit: return submit()
             default: break
             }
+        }
+        if mode != .dryRun, let c = cursor, planned.contains(where: { $0.kind == .mouseDown }), asksForPermission(c) {
+            return ExecOutcome(ok: false, error: "permission_dialog: macOS is asking the user for a permission there; only the user may answer it. "
+                + "Do not try again: tell them what it asks", via: "none", planned: planned, cursor: cursor)
         }
         let typedBefore = lastWasType
         lastWasType = { if case .type = cmd { return true }; return false }()
