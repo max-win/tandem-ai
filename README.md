@@ -2,9 +2,9 @@
 
 **An open source, local alternative to [OpenAI's Skydive](https://openai.com/index/meet-skydive/), which inspired it.** A voice and screen assistant for your Mac that runs on your own models, so what you say and what is on your screen can stay on your own machines. It hears you, sees your screen, and answers in a small bubble at the top. Ask for the whiteboard and it draws the explanation over your screen. When you ask, it opens apps, finds files, searches the web, writes and edits text, runs a coding agent for you, and (if you switch it on) clicks and types.
 
-![Asked "What is Tandem AI?", Tandem answers in a bubble; asked to explain it on the whiteboard, it draws it](docs/images/what-is-tandem.gif)
+[![Told to click New booking, fill in a name and a day and save, Tandem does it; then it points out how to add a title in DaVinci Resolve, and draws how it works on the whiteboard](docs/images/tandem-launch.webp)](docs/images/tandem-launch.mp4)
 
-*Its own words and response times, from the models below; the picture is drawn by the app's own code on a plain desktop.*
+*[Watch it with sound](docs/images/tandem-launch.mp4). Tandem heard the spoken lines and did this itself, on the models below; the label shows where the film is sped up. In DaVinci Resolve it only points; the clicks there are not its own. The voice is AI-generated and the booking page is a demo page.*
 
 **Early preview.** It was built for one person's machines, so there is no download: you build it, and a coding agent fits it to yours.
 
